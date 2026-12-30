@@ -186,7 +186,9 @@ if (typeof document !== 'undefined') {
         if (mermaidNodes.length > 0) {
           prepareMermaidNodesForTheme(mermaidNodes);
           try {
-            mermaid.run({ nodes: mermaidNodes });
+            Promise.resolve(mermaid.run({ nodes: mermaidNodes })).catch((e) => {
+              console.error('Mermaid theme update error:', e);
+            });
           } catch (e) {
             console.error('Mermaid theme update error:', e);
           }
@@ -315,7 +317,14 @@ if (typeof document !== 'undefined') {
         if (res.ok) {
           const config = await res.json();
           if (config.plantumlServer) {
-            plantumlServer = config.plantumlServer;
+            try {
+              const parsed = new URL(config.plantumlServer);
+              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                plantumlServer = config.plantumlServer;
+              }
+            } catch (_) {
+              console.warn('Ignored invalid PlantUML server URL from config');
+            }
           }
         }
       } catch (e) {
@@ -416,7 +425,9 @@ if (typeof document !== 'undefined') {
         const mermaidNodes = markdownBody.querySelectorAll('.mermaid');
         if (mermaidNodes.length > 0) {
           try {
-            mermaid.run({ nodes: mermaidNodes });
+            Promise.resolve(mermaid.run({ nodes: mermaidNodes })).catch((e) => {
+              console.error('Mermaid render error:', e);
+            });
           } catch (e) {
             console.error('Mermaid render error:', e);
           }

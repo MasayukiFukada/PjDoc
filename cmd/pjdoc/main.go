@@ -138,10 +138,13 @@ func snapshotMarkdownFiles(rootDir string) map[string]time.Time {
 		if err != nil {
 			return nil
 		}
-		if info.IsDir() {
-			if path != rootDir && pathfilter.IsExcludedName(info.Name()) {
+		if path != rootDir && pathfilter.IsExcludedName(info.Name()) {
+			if info.IsDir() {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if info.IsDir() {
 			return nil
 		}
 		if pathfilter.IsMarkdownFile(info.Name()) {
