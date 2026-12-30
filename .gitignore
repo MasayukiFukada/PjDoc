@@ -1,6 +1,6 @@
 # Executables and Binaries
-pjdoc
-pjdoc.exe
+/pjdoc
+/pjdoc.exe
 *.exe
 *.exe.
 *.dll
@@ -40,3 +40,6 @@ Thumbs.db
 .env.local
 .env.*.local
 .mise.local.toml
+
+# Temporary brainstorming & planning docs
+docs/tmp/
