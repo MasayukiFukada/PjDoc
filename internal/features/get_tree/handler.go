@@ -2,6 +2,7 @@ package get_tree
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 )
 
@@ -23,7 +24,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	tree, err := BuildTree(h.RootDir)
 	if err != nil {
-		http.Error(w, "Failed to build directory tree: "+err.Error(), http.StatusInternalServerError)
+		log.Printf("get_tree: failed to build directory tree: %v", err)
+		http.Error(w, "Failed to build directory tree", http.StatusInternalServerError)
 		return
 	}
 

@@ -1,24 +1,44 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/MasayukiFukada/PjDoc/internal/features/show_version"
 	"github.com/MasayukiFukada/PjDoc/internal/features/watch_changes"
+	"github.com/MasayukiFukada/PjDoc/internal/shared/pathfilter"
 	sharedweb "github.com/MasayukiFukada/PjDoc/internal/shared/web"
 )
 
+const (
+	defaultHost          = "127.0.0.1"
+	defaultWatchInterval = 1 * time.Second
+	shutdownTimeout      = 5 * time.Second
+)
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+}
+
 func main() {
+	host := flag.String("host", defaultHost, "Host address to bind to (use 0.0.0.0 to expose on LAN)")
 	port := flag.Int("port", 18080, "Port to listen on")
 	dir := flag.String("dir", ".", "Root directory to serve Markdown files from")
 	openBrowser := flag.Bool("open", true, "Automatically open browser")
@@ -39,8 +59,9 @@ func main() {
 
 	broadcaster := watch_changes.NewBroadcaster()
 
-	// 定期的にファイルの更新時刻を走査して変更検知 (Hot Reload) を行います
-	go watchFileChanges(absDir, broadcaster)
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	// 定期的にファイルの更新・追加・削除を走査して変更検知 (Hot Reload) を行います
+	go watchFileChanges(watchCtx, absDir, broadcaster, defaultWatchInterval)
 
 	cfg := sharedweb.ServerConfig{
 		RootDir:        absDir,
@@ -54,23 +75,24 @@ func main() {
 		log.Fatalf("Failed to initialize server: %v", err)
 	}
 
-	addr := fmt.Sprintf(":%d", *port)
-	server := &http.Server{
-		Addr:    addr,
-		Handler: serverMux,
-	}
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
+	server := newHTTPServer(addr, serverMux)
 
 	go func() {
-		url := fmt.Sprintf("http://localhost:%d", *port)
+		displayHost := *host
+		if displayHost == "" || displayHost == "0.0.0.0" || displayHost == "::" {
+			displayHost = "localhost"
+		}
+		url := fmt.Sprintf("http://%s", net.JoinHostPort(displayHost, strconv.Itoa(*port)))
 		fmt.Printf("📌 %s\n", show_version.GetInfo())
-		fmt.Printf("🚀 PjDoc server starting on %s\n", url)
+		fmt.Printf("🚀 PjDoc server starting on %s (bind: %s)\n", url, addr)
 		fmt.Printf("📂 Serving Markdown documents from: %s\n", absDir)
 
 		if *openBrowser {
 			openURL(url)
 		}
 
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("Server error: %v", err)
 		}
 	}()
@@ -81,32 +103,67 @@ func main() {
 	<-quit
 
 	fmt.Println("\nShutting down PjDoc server gracefully...")
+	watchCancel()
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer shutdownCancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Printf("Server shutdown error: %v", err)
+	}
 }
 
-func watchFileChanges(rootDir string, broadcaster *watch_changes.Broadcaster) {
-	var lastMaxModTime time.Time
+func watchFileChanges(ctx context.Context, rootDir string, broadcaster *watch_changes.Broadcaster, interval time.Duration) {
+	lastSnapshot := snapshotMarkdownFiles(rootDir)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
 	for {
-		time.Sleep(1 * time.Second)
-		var currentMax time.Time
-
-		_ = filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() {
-				return nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			current := snapshotMarkdownFiles(rootDir)
+			if !snapshotsEqual(lastSnapshot, current) {
+				broadcaster.NotifyReload()
+				lastSnapshot = current
 			}
-			if filepath.Ext(path) == ".md" {
-				if info.ModTime().After(currentMax) {
-					currentMax = info.ModTime()
-				}
+		}
+	}
+}
+
+func snapshotMarkdownFiles(rootDir string) map[string]time.Time {
+	snapshot := make(map[string]time.Time)
+
+	_ = filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			if path != rootDir && pathfilter.IsExcludedName(info.Name()) {
+				return filepath.SkipDir
 			}
 			return nil
-		})
-
-		if !lastMaxModTime.IsZero() && currentMax.After(lastMaxModTime) {
-			broadcaster.NotifyReload()
 		}
-		lastMaxModTime = currentMax
+		if pathfilter.IsMarkdownFile(info.Name()) {
+			snapshot[path] = info.ModTime()
+		}
+		return nil
+	})
+
+	return snapshot
+}
+
+func snapshotsEqual(a, b map[string]time.Time) bool {
+	if len(a) != len(b) {
+		return false
 	}
+	for path, modTimeA := range a {
+		modTimeB, ok := b[path]
+		if !ok || !modTimeA.Equal(modTimeB) {
+			return false
+		}
+	}
+	return true
 }
 
 func openURL(url string) {

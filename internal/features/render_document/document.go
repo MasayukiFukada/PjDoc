@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/MasayukiFukada/PjDoc/internal/shared/pathfilter"
 )
 
 var (
@@ -24,6 +26,9 @@ func ReadDocument(rootDir, relPath string) (*Document, error) {
 
 	// ディレクトリトラバーサル攻撃を検証・防ぎます
 	if strings.HasPrefix(cleanRelPath, "..") || filepath.IsAbs(cleanRelPath) {
+		return nil, ErrInvalidPath
+	}
+	if pathfilter.HasExcludedSegment(cleanRelPath) || !pathfilter.IsMarkdownFile(cleanRelPath) {
 		return nil, ErrInvalidPath
 	}
 
@@ -55,6 +60,9 @@ func ReadDocument(rootDir, relPath string) (*Document, error) {
 	// 解決後の実パスがルートディレクトリ配下に収まっているかを検証 (シンボリックリンク悪用防止)
 	relToRoot, err := filepath.Rel(evalRootDir, evalFullPath)
 	if err != nil || strings.HasPrefix(relToRoot, "..") || filepath.IsAbs(relToRoot) {
+		return nil, ErrInvalidPath
+	}
+	if pathfilter.HasExcludedSegment(relToRoot) || !pathfilter.IsMarkdownFile(evalFullPath) {
 		return nil, ErrInvalidPath
 	}
 

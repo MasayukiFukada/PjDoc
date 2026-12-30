@@ -4,7 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
+
+	"github.com/MasayukiFukada/PjDoc/internal/shared/pathfilter"
 )
 
 // Node はディレクトリツリーの各要素を表す構造体です。
@@ -49,7 +50,7 @@ func buildSubTree(absBase, relPath string, parent *Node) error {
 		name := entry.Name()
 
 		// .git などの隠しディレクトリや指定除外フォルダをスキップします
-		if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
+		if pathfilter.IsExcludedName(name) {
 			continue
 		}
 
@@ -69,7 +70,7 @@ func buildSubTree(absBase, relPath string, parent *Node) error {
 				children = append(children, dirNode)
 			}
 		} else {
-			if strings.HasSuffix(strings.ToLower(name), ".md") {
+			if pathfilter.IsMarkdownFile(name) {
 				children = append(children, &Node{
 					Name:  name,
 					Path:  filepath.ToSlash(childRelPath),

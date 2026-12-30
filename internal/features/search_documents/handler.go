@@ -2,6 +2,7 @@ package search_documents
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 )
 
@@ -24,7 +25,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query().Get("q")
 	results, err := SearchDocuments(h.RootDir, query)
 	if err != nil {
-		http.Error(w, "Search error: "+err.Error(), http.StatusInternalServerError)
+		log.Printf("search_documents: search failed: %v", err)
+		http.Error(w, "Failed to search documents", http.StatusInternalServerError)
 		return
 	}
 

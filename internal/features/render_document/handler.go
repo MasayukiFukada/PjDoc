@@ -3,6 +3,7 @@ package render_document
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 )
 
@@ -38,7 +39,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Document not found", http.StatusNotFound)
 			return
 		}
-		http.Error(w, "Failed to read document: "+err.Error(), http.StatusInternalServerError)
+		log.Printf("render_document: failed to read %q: %v", relPath, err)
+		http.Error(w, "Failed to read document", http.StatusInternalServerError)
 		return
 	}
 
